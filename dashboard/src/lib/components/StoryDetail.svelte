@@ -4,6 +4,7 @@
   let { story }: { story: StorySummary } = $props();
 
   const WIDTH = 640;
+  const MIN_DAY_WIDTH = 10;
   const HEIGHT = 160;
   const TOP = 8;
   const BOTTOM = 150;
@@ -34,7 +35,8 @@
   const chart = $derived.by(() => {
     const series = story.series;
     const count = Math.max(series.length, 1);
-    const slot = WIDTH / count;
+    const width = Math.max(WIDTH, series.length * MIN_DAY_WIDTH);
+    const slot = width / count;
     let max = 0;
     for (const point of series) {
       if (point.views > max) max = point.views;
@@ -61,7 +63,17 @@
       })
       .join(' ');
 
-    return { bars, readPoints };
+    return { width, bars, readPoints };
+  });
+
+  let chartScroller: HTMLDivElement | undefined;
+
+  $effect(() => {
+    // Keep the most recent days visible when a long history opens or the range changes.
+    void chart.width;
+    if (chartScroller) {
+      chartScroller.scrollLeft = chartScroller.scrollWidth;
+    }
   });
 
   const hourly = $derived.by(() => {
@@ -91,18 +103,26 @@
 </script>
 
 <section class="detail">
-  <svg
-    class="chart"
-    role="img"
-    aria-label={`Daily views and reads for ${story.article.title}`}
-    viewBox="0 0 {WIDTH} {HEIGHT}"
-    preserveAspectRatio="xMidYMid meet"
+  <div
+    class="chart-scroll"
+    bind:this={chartScroller}
+    role="region"
+    aria-label={`Scrollable daily chart for ${story.article.title}`}
   >
-    {#each chart.bars as bar, index (index)}
-      <rect class="bar" x={bar.x} y={bar.y} width={bar.width} height={bar.height} />
-    {/each}
-    <polyline class="reads-line" points={chart.readPoints} />
-  </svg>
+    <svg
+      class="chart"
+      role="img"
+      aria-label={`Daily views and reads for ${story.article.title}`}
+      viewBox="0 0 {chart.width} {HEIGHT}"
+      preserveAspectRatio="none"
+      style={`--chart-width: ${chart.width}px`}
+    >
+      {#each chart.bars as bar, index (index)}
+        <rect class="bar" x={bar.x} y={bar.y} width={bar.width} height={bar.height} />
+      {/each}
+      <polyline class="reads-line" points={chart.readPoints} vector-effect="non-scaling-stroke" />
+    </svg>
+  </div>
 
   <p class="breakdown">
     Member views: {story.memberViews} · Non-member views: {story.nonMemberViews}
@@ -111,7 +131,11 @@
   {#if story.days.length === 0}
     <p class="empty">No activity in this range.</p>
   {:else}
-    <div class="table-wrap">
+    <div
+      class="table-wrap"
+      role="region"
+      aria-label={`Daily stats table for ${story.article.title}`}
+    >
       <table>
         <thead>
           <tr>
@@ -187,11 +211,15 @@
     border-top: 1px solid var(--color-border);
   }
 
+  .chart-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
   .chart {
     display: block;
-    width: 100%;
-    height: auto;
-    max-height: 12rem;
+    width: max(100%, var(--chart-width, 640px));
+    height: 10rem;
   }
 
   .bar {
@@ -216,7 +244,8 @@
   }
 
   .table-wrap {
-    overflow-x: auto;
+    max-height: 20rem;
+    overflow: auto;
   }
 
   table {
@@ -240,6 +269,10 @@
   }
 
   th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-surface);
     color: var(--color-muted);
     font-weight: 500;
   }

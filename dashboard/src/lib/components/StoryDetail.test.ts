@@ -50,7 +50,50 @@ describe('StoryDetail', () => {
 
     const table = screen.getByRole('table');
     expect(within(table).getByText('Dec 23, 2026')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Daily views and reads for Deep Dive' })).toBeInTheDocument();
+    const dailyChart = screen.getByRole('img', { name: 'Daily views and reads for Deep Dive' });
+    expect(dailyChart).toBeInTheDocument();
+    expect(dailyChart.getAttribute('viewBox')).toBe('0 0 640 160');
+    expect(dailyChart.style.getPropertyValue('--chart-width')).toBe('640px');
+    expect(
+      screen.getByRole('region', { name: 'Scrollable daily chart for Deep Dive' }),
+    ).toHaveClass('chart-scroll');
+    const tableRegion = screen.getByRole('region', { name: 'Daily stats table for Deep Dive' });
+    expect(tableRegion).toContainElement(table);
+  });
+
+  it('widens long daily charts inside a horizontal scroller', () => {
+    const longRows = [
+      {
+        articleId: 'a1',
+        day: '2026-01-01',
+        membershipType: 'MEMBER',
+        views: 5,
+        reads: 2,
+        clappers: 1,
+        replies: 0,
+        highlights: 1,
+        follows: 0,
+        reposts: 0,
+        syncedAt: 1,
+      },
+    ];
+    const story = buildStorySummaries([article('a1', 'Long Story')], longRows, {
+      range: 'all',
+      todayDay: '2026-12-27',
+    })[0];
+    expect(story.series).toHaveLength(361);
+
+    render(StoryDetail, { props: { story } });
+    const chart = screen.getByRole('img', { name: 'Daily views and reads for Long Story' });
+    expect(chart.getAttribute('viewBox')).toBe('0 0 3610 160');
+    expect(chart.style.getPropertyValue('--chart-width')).toBe('3610px');
+    expect(chart.querySelectorAll('rect.bar')).toHaveLength(361);
+    expect(
+      screen.getByRole('region', { name: 'Scrollable daily chart for Long Story' }),
+    ).toHaveClass('chart-scroll');
+    expect(
+      screen.getByRole('region', { name: 'Daily stats table for Long Story' }),
+    ).toHaveClass('table-wrap');
   });
 
   it('shows the hourly empty state while keeping the daily table and note', () => {
