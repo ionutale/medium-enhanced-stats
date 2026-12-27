@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** in-review (PR #26)
 
 - [ ] Notification counts are grouped by type (responses, fans, followers, mentions/highlights, other) from the notifications data
 - [ ] Each type with unread items is visible as its own indicator in the current Medium header (or an accessible equivalent) and disappears when its count is 0
