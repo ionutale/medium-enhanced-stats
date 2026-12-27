@@ -57,6 +57,7 @@ describe('StoryDetail', () => {
     expect(
       screen.getByRole('region', { name: 'Scrollable daily chart for Deep Dive' }),
     ).toHaveClass('chart-scroll');
+    expect(screen.queryByText(/Scroll horizontally/)).not.toBeInTheDocument();
     const tableRegion = screen.getByRole('region', { name: 'Daily stats table for Deep Dive' });
     expect(tableRegion).toContainElement(table);
   });
@@ -91,6 +92,9 @@ describe('StoryDetail', () => {
     expect(
       screen.getByRole('region', { name: 'Scrollable daily chart for Long Story' }),
     ).toHaveClass('chart-scroll');
+    expect(
+      screen.getByText('Scroll horizontally to see older days. The chart opens on the latest date.'),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('region', { name: 'Daily stats table for Long Story' }),
     ).toHaveClass('table-wrap');

@@ -123,6 +123,11 @@
       <polyline class="reads-line" points={chart.readPoints} vector-effect="non-scaling-stroke" />
     </svg>
   </div>
+  {#if chart.width > WIDTH}
+    <p class="scroll-hint">
+      Scroll horizontally to see older days. The chart opens on the latest date.
+    </p>
+  {/if}
 
   <p class="breakdown">
     Member views: {story.memberViews} · Non-member views: {story.nonMemberViews}
@@ -236,11 +241,16 @@
   }
 
   .breakdown,
+  .scroll-hint,
   .empty {
     margin: 0;
     color: var(--color-muted);
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  .scroll-hint {
+    font-size: 0.75rem;
   }
 
   .table-wrap {
