@@ -1,45 +1,6 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const backgroundSource = fs.readFileSync(
-  path.join(__dirname, '..', 'src', 'background.js'),
-  'utf8'
-);
-
-function loadBackground(fetchImpl) {
-  let onMessage;
-  const chrome = {
-    runtime: {
-      onMessage: {
-        addListener: (listener) => {
-          onMessage = listener;
-        },
-      },
-      onInstalled: { addListener: () => {} },
-      setUninstallURL: () => {},
-    },
-  };
-  const sandbox = {
-    chrome,
-    fetch: fetchImpl,
-    console: { log: () => {}, error: () => {} },
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    self: { performance: { now: () => 0 } },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(backgroundSource, sandbox, { filename: 'background.js' });
-  return {
-    sendMessage: (message) =>
-      new Promise((resolve) => {
-        onMessage(message, {}, resolve);
-      }),
-  };
-}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadBackground } from './helpers/load-background.js';
 
 function textResponse(text) {
   return Promise.resolve({
@@ -73,7 +34,7 @@ test('GET_POST_STATS buckets timestamps by UTC day, not local day', async () => 
         })
     );
 
-  const background = loadBackground(fetchImpl);
+  const background = await loadBackground({ fetchImpl });
   const response = await background.sendMessage({
     type: 'GET_POST_STATS',
     postId: 'p1',
@@ -97,7 +58,7 @@ test('GET_POST_STATS_TODAY requests stats starting at UTC midnight', async () =>
   };
 
   const before = new Date();
-  const background = loadBackground(fetchImpl);
+  const background = await loadBackground({ fetchImpl });
   const response = await background.sendMessage({
     type: 'GET_POST_STATS_TODAY',
     postId: 'p1',
