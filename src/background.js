@@ -1,67 +1,15 @@
-const API_URL = 'https://medium.com';
-const GRAPHQL_URL = `${API_URL}/_/graphql`;
-const REQUEST_TIMEOUT_MS = 30000;
-const POSTS_PAGE_SIZE = 50;
-const MAX_POSTS_PAGES = 100;
+import { API_URL, legacyRequest } from './shared/medium-api.js';
+import {
+  fetchAllStories,
+  fetchViewer,
+  mapStory,
+} from './shared/stats-api.js';
+import { runSync, getSyncStatus, replaceViewerData, recordSyncFailure } from './sync.js';
+
 const timers = {};
-
-const VIEWER_QUERY = `
-  query ViewerStats {
-    viewer {
-      id
-      username
-      name
-      imageId
-      mediumMemberAt
-      socialStats {
-        followerCount
-      }
-    }
-  }
-`;
-
-const STORY_STATS_QUERY = `
-  query StoryStats($username: ID!, $first: Int!, $after: String!) {
-    user(username: $username) {
-      id
-      postsConnection(
-        first: $first
-        after: $after
-        orderBy: { publishedAt: DESC }
-        filter: { published: true }
-      ) {
-        edges {
-          node {
-            id
-            title
-            uniqueSlug
-            mediumUrl
-            firstPublishedAt
-            readingTime
-            clapCount
-            voterCount
-            responsesCount
-            totalStats {
-              presentations
-              views
-              reads
-            }
-            collection {
-              id
-              name
-              slug
-              domain
-            }
-          }
-        }
-        pageInfo {
-          hasNextPage
-          endCursor
-        }
-      }
-    }
-  }
-`;
+const SYNC_ALARM_NAME = 'mes-sync-daily-stats';
+const SYNC_ALARM_PERIOD_MINUTES = 360;
+const KEEPALIVE_INTERVAL_MS = 20000;
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   const { type, postId } = request;
@@ -80,6 +28,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     respond(handleGetNotifications(), sendResponse);
   }
 
+  if (type === 'SYNC_NOW') {
+    respond(withKeepAlive(runSync({ force: true })), sendResponse);
+  }
+
+  if (type === 'GET_SYNC_STATUS') {
+    respond(getSyncStatus(), sendResponse);
+  }
+
+  if (type === 'REPLACE_VIEWER') {
+    respond(withKeepAlive(replaceViewerData()), sendResponse);
+  }
+
   return true; // enable async sendResponse
 });
 
@@ -95,8 +55,40 @@ function respond(promise, sendResponse) {
   );
 }
 
+function withKeepAlive(promise) {
+  if (typeof chrome.runtime.getPlatformInfo !== 'function') {
+    return promise;
+  }
+  const interval = setInterval(() => {
+    const info = chrome.runtime.getPlatformInfo();
+    if (info && typeof info.catch === 'function') {
+      info.catch(() => {});
+    }
+  }, KEEPALIVE_INTERVAL_MS);
+  return promise.finally(() => clearInterval(interval));
+}
+
+function startBackgroundSync() {
+  return withKeepAlive(runSync()).catch((error) => {
+    console.error('Medium Enhanced Stats [background] - sync failed', error);
+    return recordSyncFailure(error).catch((recordError) => {
+      console.error(
+        'Medium Enhanced Stats [background] - failed to record sync error',
+        recordError
+      );
+    });
+  });
+}
+
+function ensureSyncAlarm() {
+  chrome.alarms.create(SYNC_ALARM_NAME, {
+    periodInMinutes: SYNC_ALARM_PERIOD_MINUTES,
+  });
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
-  if (['install', 'update'].includes(details.reason)) {
+  const isInstallOrUpdate = ['install', 'update'].includes(details.reason);
+  if (isInstallOrUpdate) {
     const feedbackFormId =
       '1FAIpQLSdItN10f-8zD6amnFu-WfjTB8rq_ACeHW3r-WRse0N620-UNQ';
     const feedbackFormUrl = `https://docs.google.com/forms/d/e/${feedbackFormId}/viewform`;
@@ -104,11 +96,25 @@ chrome.runtime.onInstalled.addListener((details) => {
       chrome.runtime.setUninstallURL(feedbackFormUrl);
     }
   }
+  ensureSyncAlarm();
+  if (isInstallOrUpdate) {
+    startBackgroundSync();
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureSyncAlarm();
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === SYNC_ALARM_NAME) {
+    startBackgroundSync();
+  }
 });
 
 function handleGetTotals() {
   timer('user');
-  return requestGraphQl(VIEWER_QUERY).then(({ viewer }) => {
+  return fetchViewer().then((viewer) => {
     if (!viewer || !viewer.username) {
       throw new Error(
         'Your Medium session was not found. Make sure you are logged in at medium.com.'
@@ -126,8 +132,7 @@ function handleGetTotals() {
         avatar: viewer.imageId,
         mediumMemberAt: viewer.mediumMemberAt,
         isMember: viewer.mediumMemberAt !== 0,
-        followers:
-          (viewer.socialStats && viewer.socialStats.followerCount) || 0,
+        followers: viewer.followers,
         totals: {
           articles: calculateTotals({ value: posts }),
           // Medium no longer exposes stats for responses (the old
@@ -144,57 +149,14 @@ function handleGetTotals() {
   });
 }
 
-function fetchAllStories(username, after = '', stories = [], pages = 0) {
-  if (pages >= MAX_POSTS_PAGES) {
-    return Promise.resolve(stories);
-  }
-  return requestGraphQl(STORY_STATS_QUERY, {
-    username,
-    first: POSTS_PAGE_SIZE,
-    after,
-  }).then(({ user }) => {
-    const connection = user && user.postsConnection;
-    const edges = (connection && connection.edges) || [];
-    const nextStories = stories.concat(edges.map((edge) => edge.node));
-    const pageInfo = connection && connection.pageInfo;
-    if (pageInfo && pageInfo.hasNextPage) {
-      return fetchAllStories(
-        username,
-        pageInfo.endCursor,
-        nextStories,
-        pages + 1
-      );
-    }
-    return nextStories;
-  });
-}
-
-function mapStory(story) {
-  const stats = story.totalStats || {};
-  return {
-    postId: story.id,
-    title: story.title,
-    slug: story.uniqueSlug,
-    mediumUrl: story.mediumUrl,
-    firstPublishedAt: story.firstPublishedAt,
-    readingTime: story.readingTime,
-    views: stats.views || 0,
-    reads: stats.reads || 0,
-    presentations: stats.presentations || 0,
-    syndicatedViews: 0,
-    upvotes: story.voterCount || 0,
-    claps: story.clapCount || 0,
-    responsesCount: story.responsesCount || 0,
-    collection: story.collection || null,
-  };
-}
-
 function handleGetPostStats(postId) {
   timer('post-stats');
-  return request(`${API_URL}/stats/${postId}/0/${Date.now()}`).then((data) => {
-    console.log(timerToHumanReadableString('post-stats'));
-    return calculatePostStats(data);
-  });
+  return legacyRequest(`${API_URL}/stats/${postId}/0/${Date.now()}`).then(
+    (data) => {
+      console.log(timerToHumanReadableString('post-stats'));
+      return calculatePostStats(data);
+    }
+  );
 }
 
 function handleGetPostStatsToday(postId) {
@@ -204,7 +166,7 @@ function handleGetPostStatsToday(postId) {
   console.log(
     `${API_URL}/stats/${postId}/${todayStart.getTime()}/${Date.now()}`
   );
-  return request(
+  return legacyRequest(
     `${API_URL}/stats/${postId}/${todayStart.getTime()}/${Date.now()}`
   ).then((data) => {
     console.log(timerToHumanReadableString('post-stats-today'));
@@ -215,8 +177,8 @@ function handleGetPostStatsToday(postId) {
 function handleGetNotifications() {
   timer('notifications');
   return Promise.all([
-    request(`${API_URL}/_/activity-status`),
-    request(`${API_URL}/me/activity?limit=50`),
+    legacyRequest(`${API_URL}/_/activity-status`),
+    legacyRequest(`${API_URL}/me/activity?limit=50`),
   ]).then(([status, activity]) => {
     console.log(timerToHumanReadableString('notifications'));
     const TYPES = {
@@ -246,63 +208,6 @@ function handleGetNotifications() {
         return result;
       }, {});
   });
-}
-
-function fetchWithTimeout(url, options = {}) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  return fetch(url, { ...options, signal: controller.signal }).finally(() =>
-    clearTimeout(timeout)
-  );
-}
-
-function request(url) {
-  return fetchWithTimeout(url, {
-    credentials: 'include',
-    headers: {
-      accept: 'application/json',
-    },
-  })
-    .then((res) => {
-      if (!res.ok) {
-        throw new Error(`Medium request failed with status ${res.status}`);
-      }
-      return res.text();
-    })
-    .then((text) => {
-      if (!text.startsWith('])}while(1);</x>')) {
-        throw new Error('Unexpected response from Medium');
-      }
-      return JSON.parse(text.slice(16)).payload;
-    });
-}
-
-function requestGraphQl(query, variables = {}) {
-  return fetchWithTimeout(GRAPHQL_URL, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      Accept: 'application/graphql-response+json,application/json;q=0.9',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ query, variables }),
-  })
-    .then((res) => {
-      if (!res.ok) {
-        throw new Error(
-          `Medium GraphQL request failed with status ${res.status}`
-        );
-      }
-      return res.json();
-    })
-    .then((payload) => {
-      if (payload && payload.errors && payload.errors.length) {
-        throw new Error(
-          payload.errors[0].message || 'Medium GraphQL request failed'
-        );
-      }
-      return (payload && payload.data) || {};
-    });
 }
 
 function calculateTotals(data) {

@@ -1,45 +1,6 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const backgroundSource = fs.readFileSync(
-  path.join(__dirname, '..', 'src', 'background.js'),
-  'utf8'
-);
-
-function loadBackground(fetchImpl) {
-  let onMessage;
-  const chrome = {
-    runtime: {
-      onMessage: {
-        addListener: (listener) => {
-          onMessage = listener;
-        },
-      },
-      onInstalled: { addListener: () => {} },
-      setUninstallURL: () => {},
-    },
-  };
-  const sandbox = {
-    chrome,
-    fetch: fetchImpl,
-    console: { log: () => {}, error: () => {} },
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    self: { performance: { now: () => 0 } },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(backgroundSource, sandbox, { filename: 'background.js' });
-  return {
-    sendMessage: (message) =>
-      new Promise((resolve) => {
-        onMessage(message, {}, resolve);
-      }),
-  };
-}
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadBackground } from './helpers/load-background.js';
 
 function jsonResponse(payload) {
   return Promise.resolve({
@@ -169,7 +130,7 @@ test('GET_TOTALS fetches viewer + paginated stories via GraphQL and computes tot
     throw new Error(`Unexpected query: ${body.query}`);
   };
 
-  const background = loadBackground(fetchImpl);
+  const background = await loadBackground({ fetchImpl });
   const response = await background.sendMessage({ type: 'GET_TOTALS' });
 
   assert.equal(calls.length, 3);
@@ -240,9 +201,9 @@ test('GET_TOTALS fetches viewer + paginated stories via GraphQL and computes tot
 });
 
 test('GET_TOTALS reports an error when Medium has no logged-in viewer', async () => {
-  const background = loadBackground(() =>
-    jsonResponse({ data: { viewer: null } })
-  );
+  const background = await loadBackground({
+    fetchImpl: () => jsonResponse({ data: { viewer: null } }),
+  });
   const response = await background.sendMessage({ type: 'GET_TOTALS' });
   assert.match(response.error, /session/i);
 });
@@ -255,15 +216,16 @@ test('GET_TOTALS reports GraphQL request failures instead of hanging', async () 
       json: () => Promise.resolve({}),
       text: () => Promise.resolve(''),
     });
-  const background = loadBackground(failingFetch);
+  const background = await loadBackground({ fetchImpl: failingFetch });
   const response = await background.sendMessage({ type: 'GET_TOTALS' });
   assert.match(response.error, /status 500/);
 });
 
 test('GET_TOTALS reports GraphQL validation errors instead of hanging', async () => {
-  const background = loadBackground(() =>
-    jsonResponse({ errors: [{ message: 'Cannot query field "foo"' }] })
-  );
+  const background = await loadBackground({
+    fetchImpl: () =>
+      jsonResponse({ errors: [{ message: 'Cannot query field "foo"' }] }),
+  });
   const response = await background.sendMessage({ type: 'GET_TOTALS' });
   assert.equal(response.error, 'Cannot query field "foo"');
 });
@@ -294,7 +256,7 @@ test('GET_NOTIFICATIONS still parses the legacy prefixed response', async () => 
     }
     throw new Error(`Unexpected url: ${url}`);
   };
-  const background = loadBackground(fetchImpl);
+  const background = await loadBackground({ fetchImpl });
   const response = await background.sendMessage({ type: 'GET_NOTIFICATIONS' });
   assert.deepEqual(plain(response), { response: 1, fan: 1 });
   assert.equal(urls.length, 2);
@@ -302,9 +264,9 @@ test('GET_NOTIFICATIONS still parses the legacy prefixed response', async () => 
 });
 
 test('legacy requests reject HTML pages (e.g. removed /me/stats endpoint)', async () => {
-  const background = loadBackground(() =>
-    textResponse('<!DOCTYPE html><html></html>')
-  );
+  const background = await loadBackground({
+    fetchImpl: () => textResponse('<!DOCTYPE html><html></html>'),
+  });
   const response = await background.sendMessage({ type: 'GET_NOTIFICATIONS' });
   assert.match(response.error, /Unexpected response from Medium/);
 });
