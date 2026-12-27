@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Verify PR #20 and close popup-breakage issue)
 
-**Status:** ready-for-agent
+**Status:** in-review (PR #28)
 
 - [ ] Research current Medium API/GraphQL for publication story stats and identify the logged-in user's publications
 - [ ] Popup account selector lists the user's publication(s) next to the personal account and switches totals/chart when selected

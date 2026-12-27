@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Verify PR #20 and close popup-breakage issue)
 
-**Status:** ready-for-agent
+**Status:** in-review (PR #27)
 
 - [ ] Research current Medium endpoints for sub-day granularity (daily bundle and legacy per-post stats) and write down the findings
 - [ ] If sub-day data exists: sync stores hourly/minutely buckets and dashboard shows an hour-of-day breakdown per story

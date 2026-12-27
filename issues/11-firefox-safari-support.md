@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Verify PR #20 and close popup-breakage issue), 04 (Verify PR #22 and close unsubscribe issue), 05 (Verify PR #24 and close querySelector issue), 06 (Verify PR #23 and close innerHTML issue), 07 (Verify PR #25 and close timezone issue)
 
-**Status:** ready-for-agent
+**Status:** in-review (PR #29)
 
 - [ ] Firefox build loads without manifest warnings/errors
 - [ ] Popup stats load with a signed-in Medium session in Firefox (no 401/origin issue)
